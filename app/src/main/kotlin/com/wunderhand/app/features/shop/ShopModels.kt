@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.wunderhand.app.app.SaveProblem
 import com.wunderhand.app.app.isTheApps
 import com.wunderhand.core.BookingRules
+import com.wunderhand.core.DatedHoursDraft
+import com.wunderhand.core.DatedHoursWords
 import com.wunderhand.core.DraftProblem
 import com.wunderhand.core.Employment
 import com.wunderhand.core.HoursResponse
@@ -201,7 +203,23 @@ data class HoursState(
     val problemWeekday: Int? = null,
     val justSaved: Boolean = false,
     val isSaving: Boolean = false,
+    /** Different hours on some dates: the form, while it is open. It takes the screen, and the week above waits as it was left. */
+    val dated: DatedForm? = null,
+    /** What the form just did, said once in the list it came from. */
+    val datedNotice: String? = null,
 )
+
+/** The form for a period of different hours (chairtime `lib/shop/dated-hours.ts`): what is typed, and what was refused. */
+data class DatedForm(
+    val draft: DatedHoursDraft,
+    val problem: SaveProblem? = null,
+    /** The day a refusal is about, so its row can show it. */
+    val problemWeekday: Int? = null,
+    val isSaving: Boolean = false,
+    val isRemoving: Boolean = false,
+) {
+    val isBusy: Boolean get() = isSaving || isRemoving
+}
 
 /**
  * Working hours (chairtime `app/(pro)/shop/hours`): one person at one outlet, a
@@ -246,6 +264,76 @@ class HoursViewModel(private val api: ShopApi, handle: suspend (ApiError) -> Uni
                 _state.update { it.copy(response = r, problem = null, problemWeekday = null, justSaved = true) }
             }
             _state.update { it.copy(isSaving = false) }
+        }
+    }
+
+    // Different hours on some dates. Kept here and not in a model of its own:
+    // the form is about the person and the outlet this screen is showing, starts
+    // from their week, and its answer is this screen's list.
+
+    /** A new period, starting from the usual week. Nothing to start from on a chairtime that sends no `dated`. */
+    fun addDated() = _state.update { now -> now.response?.let(DatedHoursDraft::fresh)?.let { now.copy(dated = DatedForm(it), datedNotice = null) } ?: now }
+
+    fun changeDated(id: String) = _state.update { now ->
+        val hours = now.response ?: return@update now
+        val period = hours.dated?.periods?.firstOrNull { it.id == id } ?: return@update now
+        now.copy(dated = DatedForm(DatedHoursDraft.of(period, hours)), datedNotice = null)
+    }
+
+    /** Away without saving. Not while it is being sent: the answer would arrive at a form that is not there. */
+    fun closeDated() = _state.update { if (it.dated?.isBusy == true) it else it.copy(dated = null) }
+
+    /** Any change is a new try: what was refused about the old days says nothing about these. */
+    fun editDated(change: (DatedHoursDraft) -> DatedHoursDraft) =
+        _state.update { now -> now.dated?.takeIf { !it.isBusy }?.let { now.copy(dated = it.copy(draft = change(it.draft), problem = null, problemWeekday = null)) } ?: now }
+
+    private fun dated(change: (DatedForm) -> DatedForm) = _state.update { now -> now.dated?.let { now.copy(dated = change(it)) } ?: now }
+
+    /**
+     * The list from the answer and nothing else of it. The answer is the whole
+     * screen as chairtime has it, and the week on this one may be half changed
+     * and not yet saved: taking the rows too would quietly undo that.
+     */
+    private fun listed(answer: HoursResponse, notice: String) =
+        _state.update { now -> now.copy(response = now.response?.copy(dated = answer.dated), dated = null, datedNotice = notice) }
+
+    fun saveDated(): Job? {
+        val now = _state.value
+        val form = now.dated ?: return null
+        val staffId = now.response?.staffId ?: return null
+        val outletId = now.response.outletId ?: return null
+        if (form.isBusy) return null
+        val draft = form.draft
+        // Said here before it is sent, against the row it is about.
+        draft.refusal()?.let { refused ->
+            dated { it.copy(problem = SaveProblem(refused.message), problemWeekday = refused.weekday) }
+            return null
+        }
+        val sent = draft.days()
+        dated { it.copy(isSaving = true, problem = null, problemWeekday = null) }
+        return viewModelScope.launch {
+            attempt({ e ->
+                // "days.2.closesAt" names the third row sent; say which day that was.
+                val index = (e as? ApiError.Validation)?.field?.takeIf { it.startsWith("days.") }?.split(".")?.getOrNull(1)?.toIntOrNull()
+                dated { it.copy(problem = SaveProblem(e), problemWeekday = index?.let(sent::getOrNull)?.weekday) }
+            }) {
+                val id = draft.id
+                if (id == null) listed(api.addDatedHours(draft.write(staffId, outletId)), DatedHoursWords.SAVED)
+                else listed(api.changeDatedHours(id, draft.change()), DatedHoursWords.CHANGED)
+            }
+            dated { it.copy(isSaving = false) }
+        }
+    }
+
+    /** Its dates go back to the usual week at once. Bookings stay where they are. */
+    fun removeDated(): Job? {
+        val form = _state.value.dated ?: return null
+        val id = form.draft.id ?: return null
+        if (form.isBusy) return null
+        dated { it.copy(isRemoving = true, problem = null, problemWeekday = null) }
+        return viewModelScope.launch {
+            attempt({ e -> dated { it.copy(problem = SaveProblem(e.message)) } }) { listed(api.removeDatedHours(id), DatedHoursWords.REMOVED) }
+            dated { it.copy(isRemoving = false) }
         }
     }
 }

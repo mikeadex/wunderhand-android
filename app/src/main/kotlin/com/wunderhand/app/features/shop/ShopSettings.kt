@@ -140,8 +140,10 @@ internal fun OwnerOnlyNote(what: String, onBack: (() -> Unit)?) {
  * Working hours (chairtime `app/(pro)/shop/hours`): one person at one outlet, a
  * row a day. Switch a day off and it becomes a day off every week — no times
  * are kept. A holiday is Time off (TimeOff.kt); a break is blocked from the diary.
+ *
+ * Under the week: different hours on some dates (DatedHours.kt) — longer days
+ * before Christmas — which replace it for the dates picked and go by themselves.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HoursScreen(app: AppModel, shop: ShopViewModel, visit: Int, onBack: (() -> Unit)?) {
     val model: HoursViewModel = viewModel(key = pageKey(shop.me, "hours")) { HoursViewModel(app.client, app::handle) }
@@ -151,6 +153,17 @@ internal fun HoursScreen(app: AppModel, shop: ShopViewModel, visit: Int, onBack:
     val usable = response != null && response.staff.isNotEmpty() && response.outlets.isNotEmpty()
     /** The time being picked: which day, and whether it is when it opens. */
     var picking by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    /** The form for different hours had the screen: on the way back, the list it came from is what is shown. */
+    var backFromDated by remember { mutableStateOf(false) }
+
+    // Different hours on some dates: the form takes the screen, under the same
+    // model, so the week behind it — changed or not, saved or not — is as it was left.
+    val form = state.dated
+    if (form != null && response != null) {
+        LaunchedEffect(Unit) { backFromDated = true }
+        DatedHoursEditor(model, response, form, fallbackName = shop.me.staff.name)
+        return
+    }
 
     val who = response?.person?.let { p -> if (response.outlets.size > 1) "${p.name} · ${response.outlet?.name.orEmpty()}" else p.name }
     SettingPage("Working hours", "hours", onBack, intro = who, save = "Save hours".takeIf { usable }, onSave = { model.save() }, isSaving = state.isSaving, justSaved = state.justSaved) {
@@ -167,50 +180,81 @@ internal fun HoursScreen(app: AppModel, shop: ShopViewModel, visit: Int, onBack:
                     for (o in response.outlets) WHChip(o.name, o.id == response.outletId, { model.show(response.staffId, o.id) })
                 }
                 Problem(state.problem, "hoursProblem")
-                WHCard(Modifier.padding(top = 16.dp)) {
-                    HoursResponse.weekOrder.forEachIndexed { index, weekday ->
-                        if (index > 0) RowDivider(Modifier.padding(start = 16.dp))
-                        val row = state.rows[weekday] ?: DayRow()
-                        val name = HoursResponse.dayName(weekday)
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            SwitchRow(name, row.isOn, { on -> model.edit(weekday) { it.copy(isOn = on) } }, Modifier.testTag("day-$weekday"), hint = if (row.isOn) null else "Day off")
-                            if (row.isOn) Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                TimeBox(row.opens, "$name opens at ${row.opens}", state.problemWeekday == weekday, Modifier.testTag("opens-$weekday")) { picking = weekday to true }
-                                Text("to", Modifier.clearAndSetSemantics { }, style = WHType.Meta, color = WHColors.Neutral700)
-                                TimeBox(row.closes, "$name closes at ${row.closes}", state.problemWeekday == weekday, Modifier.testTag("closes-$weekday")) { picking = weekday to false }
-                            }
-                        }
-                    }
-                }
+                DayHoursCard(
+                    HoursResponse.weekOrder, { state.rows[it] ?: DayRow() }, state.problemWeekday, Modifier.padding(top = 16.dp),
+                    onSwitch = { weekday, on -> model.edit(weekday) { it.copy(isOn = on) } }, onPick = { weekday, isOpening -> picking = weekday to isOpening },
+                )
                 Hint("Switch a day off and it becomes a day off every week — no times are kept. A holiday, or the shop shut for Christmas, is Time off; a lunch break is blocked from the diary.", Modifier.padding(top = 14.dp))
+                response.dated?.let { dated ->
+                    DatedHoursSection(dated, state.datedNotice, bringIntoView = backFromDated, onShown = { backFromDated = false }, onAdd = { model.addDated() }, onChange = { model.changeDated(it) })
+                }
             }
         }
     }
 
     picking?.let { (weekday, isOpening) ->
         val row = state.rows[weekday] ?: DayRow()
-        // A time of day, never an instant, so a clock change cannot move it.
-        val (hour, minute) = (if (isOpening) row.opens else row.closes).split(":").map { it.toIntOrNull() ?: 0 }.let { (it.getOrNull(0) ?: 9) to (it.getOrNull(1) ?: 0) }
-        val picker = rememberTimePickerState(hour, minute, is24Hour = true)
-        TimePickerDialog(
-            onDismissRequest = { picking = null },
-            title = { Text("${HoursResponse.dayName(weekday)} ${if (isOpening) "opens" else "closes"} at", style = WHType.Semi14, color = WHColors.Neutral800) },
-            confirmButton = {
-                WordsButton("Choose", {
-                    val chosen = "%02d:%02d".format(picker.hour, picker.minute)
-                    model.edit(weekday) { if (isOpening) it.copy(opens = chosen) else it.copy(closes = chosen) }
-                    picking = null
-                }, Modifier.testTag("chooseTime"))
-            },
-            dismissButton = { WordsButton("Cancel", { picking = null }, color = WHColors.Neutral700) },
-        ) {
-            TimePicker(picker, colors = TimePickerDefaults.colors(selectorColor = WHColors.Ink, timeSelectorSelectedContainerColor = WHColors.Well, timeSelectorSelectedContentColor = WHColors.Ink, clockDialColor = WHColors.Well))
+        ClockDialog(
+            "${HoursResponse.dayName(weekday)} ${if (isOpening) "opens" else "closes"} at", if (isOpening) row.opens else row.closes,
+            onChoose = { chosen -> model.edit(weekday) { if (isOpening) it.copy(opens = chosen) else it.copy(closes = chosen) } }, onDismiss = { picking = null },
+        )
+    }
+}
+
+/**
+ * A week of rows: a switch a day, and its two times while it is on. The usual
+ * week and a period of different hours are the same rows, so they are the same
+ * card.
+ *
+ * @param weekdays the rows to draw, in order. A period shorter than a week draws only the days its dates reach.
+ * @param tags before each test tag, so two cards of rows can be told apart.
+ */
+@Composable
+internal fun DayHoursCard(
+    weekdays: List<Int>, row: (Int) -> DayRow, problemWeekday: Int?, modifier: Modifier = Modifier, tags: String = "",
+    onSwitch: (Int, Boolean) -> Unit, onPick: (weekday: Int, isOpening: Boolean) -> Unit,
+) {
+    WHCard(modifier) {
+        weekdays.forEachIndexed { index, weekday ->
+            if (index > 0) RowDivider(Modifier.padding(start = 16.dp))
+            val day = row(weekday)
+            val name = HoursResponse.dayName(weekday)
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                SwitchRow(name, day.isOn, { on -> onSwitch(weekday, on) }, Modifier.testTag("${tags}day-$weekday"), hint = if (day.isOn) null else "Day off")
+                if (day.isOn) Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TimeBox(day.opens, "$name opens at ${day.opens}", problemWeekday == weekday, Modifier.testTag("${tags}opens-$weekday")) { onPick(weekday, true) }
+                    Text("to", Modifier.clearAndSetSemantics { }, style = WHType.Meta, color = WHColors.Neutral700)
+                    TimeBox(day.closes, "$name closes at ${day.closes}", problemWeekday == weekday, Modifier.testTag("${tags}closes-$weekday")) { onPick(weekday, false) }
+                }
+            }
         }
     }
 }
 
+/** A time of day on a clock face, 24-hour whatever the phone is set to. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeBox(time: String, says: String, isProblem: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun ClockDialog(title: String, time: String, onChoose: (String) -> Unit, onDismiss: () -> Unit) {
+    // A time of day, never an instant, so a clock change cannot move it.
+    val (hour, minute) = time.split(":").map { it.toIntOrNull() ?: 0 }.let { (it.getOrNull(0) ?: 9) to (it.getOrNull(1) ?: 0) }
+    val picker = rememberTimePickerState(hour, minute, is24Hour = true)
+    TimePickerDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, style = WHType.Semi14, color = WHColors.Neutral800) },
+        confirmButton = {
+            WordsButton("Choose", {
+                onChoose("%02d:%02d".format(picker.hour, picker.minute))
+                onDismiss()
+            }, Modifier.testTag("chooseTime"))
+        },
+        dismissButton = { WordsButton("Cancel", onDismiss, color = WHColors.Neutral700) },
+    ) {
+        TimePicker(picker, colors = TimePickerDefaults.colors(selectorColor = WHColors.Ink, timeSelectorSelectedContainerColor = WHColors.Well, timeSelectorSelectedContentColor = WHColors.Ink, clockDialColor = WHColors.Well))
+    }
+}
+
+@Composable
+internal fun TimeBox(time: String, says: String, isProblem: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier.heightIn(min = 48.dp).width(84.dp).clip(shape).background(WHColors.Bg).border(1.dp, if (isProblem) WHColors.Accent else WHColors.Divider, shape)

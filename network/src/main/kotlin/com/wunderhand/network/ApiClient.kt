@@ -283,6 +283,9 @@ class ApiClient(
     override suspend fun hours(staffId: String?, outletId: String?): HoursResponse =
         get("api/v1/shop/hours", buildMap { staffId?.let { put("staff", it) }; outletId?.let { put("outlet", it) } })
     override suspend fun saveHours(write: HoursWrite): HoursResponse = put("api/v1/shop/hours", write)
+    override suspend fun addDatedHours(write: DatedHoursWrite): HoursResponse = post("api/v1/shop/hours/dates", write)
+    override suspend fun changeDatedHours(id: String, change: DatedHoursChange): HoursResponse = put("api/v1/shop/hours/dates/$id", change)
+    override suspend fun removeDatedHours(id: String): HoursResponse = delete("api/v1/shop/hours/dates/$id")
     override suspend fun rules(): BookingRules = get("api/v1/shop/rules")
     override suspend fun saveRules(rules: BookingRules): BookingRules = put("api/v1/shop/rules", rules)
     override suspend fun policy(): PolicyResponse = get("api/v1/shop/policy")

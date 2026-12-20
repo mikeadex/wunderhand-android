@@ -59,5 +59,11 @@
       "opensAt": "09:00",
       "closesAt": "18:00"
     }
-  ]
+  ],
+  "dated": {
+    "today": "2026-12-20",
+    "maxDays": 366,
+    "mayDoEveryone": true,
+    "periods": []
+  }
 }

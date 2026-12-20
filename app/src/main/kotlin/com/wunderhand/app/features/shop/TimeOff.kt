@@ -136,28 +136,44 @@ internal fun TimeOffScreen(app: AppModel, shop: ShopViewModel, visit: Int, onBac
     val draft = state.draft
     val first = picking
     if (first != null && draft != null) {
-        // A calendar date, picked and kept in UTC, so no travelling phone turns the 4th into the 3rd. Today is the shop's today.
+        // Today is the shop's today.
         val today = remember { LocalDate.parse(clock.isoDate(Instant.now())) }
         val from = runCatching { LocalDate.parse(draft.from) }.getOrNull() ?: today
-        val shown = if (first) from else runCatching { LocalDate.parse(draft.to) }.getOrNull() ?: from
         // The last day is never before the first, nor further off than chairtime takes in one go.
-        val floor = (if (first) today else from).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val ceiling = if (first) Long.MAX_VALUE else from.plusDays((state.response?.maxDays ?: 366) - 1L).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val picker = rememberDatePickerState(
-            initialSelectedDateMillis = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), yearRange = today.year..today.year + 3,
-            selectableDates = object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in floor..ceiling },
+        DayPickerDialog(
+            shown = if (first) from else runCatching { LocalDate.parse(draft.to) }.getOrNull() ?: from,
+            floor = if (first) today else from, ceiling = if (first) null else from.plusDays((state.response?.maxDays ?: 366) - 1L), years = today.year..today.year + 3,
+            onChoose = { day -> model.edit { if (first) it.withFrom(day) else it.withTo(day) } }, onDismiss = { picking = null },
         )
-        DatePickerDialog(
-            onDismissRequest = { picking = null },
-            confirmButton = {
-                WordsButton("Choose", {
-                    picker.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }?.let { day -> model.edit { if (first) it.withFrom(day) else it.withTo(day) } }
-                    picking = null
-                }, Modifier.testTag("chooseDate"))
-            },
-            dismissButton = { WordsButton("Cancel", { picking = null }, color = WHColors.Neutral700) },
-        ) { DatePicker(picker) }
     }
+}
+
+/**
+ * A calendar date on a calendar. Picked and kept in UTC, so no travelling
+ * phone turns the 4th into the 3rd.
+ *
+ * @param floor the first day that can be picked. @param ceiling the last, or none.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DayPickerDialog(shown: LocalDate, floor: LocalDate, ceiling: LocalDate?, years: IntRange, onChoose: (String) -> Unit, onDismiss: () -> Unit) {
+    fun millis(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val first = millis(floor)
+    val last = ceiling?.let(::millis) ?: Long.MAX_VALUE
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = millis(shown), yearRange = years,
+        selectableDates = object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in first..last },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            WordsButton("Choose", {
+                picker.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }?.let(onChoose)
+                onDismiss()
+            }, Modifier.testTag("chooseDate"))
+        },
+        dismissButton = { WordsButton("Cancel", onDismiss, color = WHColors.Neutral700) },
+    ) { DatePicker(picker) }
 }
 
 @Composable
@@ -229,7 +245,7 @@ private fun InTheWay(check: TimeOffCheck, firstDay: String, clock: ShopClock) {
 
 /** A calendar date, as a field: its name small above, the day under it, and the picker behind it. */
 @Composable
-private fun DayField(label: String, iso: String, isProblem: Boolean, modifier: Modifier = Modifier, onPick: () -> Unit) {
+internal fun DayField(label: String, iso: String, isProblem: Boolean, modifier: Modifier = Modifier, onPick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     val shown = TimeOffWords.day(iso)
     Column(
