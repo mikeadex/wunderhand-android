@@ -37,8 +37,8 @@ android {
         applicationId = "com.wunderhand.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 8
-        versionName = "1.4"
+        versionCode = 9
+        versionName = "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FIREBASE_PROJECT_ID", firebaseField("projectId"))
         buildConfigField("String", "FIREBASE_API_KEY", firebaseField("apiKey"))

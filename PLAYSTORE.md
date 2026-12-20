@@ -521,3 +521,69 @@ This is the owner of a demo shop, Fold Barbers, with six staff. All of its data 
 - [ ] Data safety: the account deletion URL is `https://wunderhand.com/delete-account`.
 - [ ] Still open from section 6: a TalkBack pass, and an install from the Play Store on a real phone.
 - [ ] Staged: 20%, then 100%.
+
+## 1.5 (versionCode 9), 20 December 2026
+Built against chairtime main ed7a96f (PRs 141 and 142, live; migration 0134 is on production). It
+follows 1.4 (versionCode 8), which was on internal testing waiting to be promoted when this was
+written. New since versionCode 8 (PR 13):
+- Different hours on some dates: Shop → Working hours, under the week. A first day, a last day and a
+  week of hours that replaces the usual one for those dates, per person and per outlet. Only the
+  weekdays the dates reach are shown. "The same hours every day?" fills every working day at once.
+  An owner can set a new one for everyone at the outlet. Each row has Change; the form opens in
+  place, so a change to the week not yet saved is still there on the way back.
+- Refused on the phone before anything is sent: a day that closes before it opens, and dates with
+  no working day in them. The server refuses two periods that overlap for one person at one outlet.
+- Nothing is moved or cancelled by any of it.
+- The day rows, the time box and the clock dialog are now shared with the weekly screen, and the day
+  field and calendar dialog with Time off. Time off is meant to behave as before.
+- Nothing here names a price or leads to buying.
+
+Release notes (358 characters of 500):
+
+```
+Different hours for some dates. Longer days before Christmas or a short week in August: set a first day, a last day and the hours in between, and your usual week comes back by itself afterwards. Set them for yourself, for someone on the team or for everyone at once, and change or remove them from Shop > Working hours. Bookings already made are never moved.
+```
+
+If versionCode 8 has not been promoted when this is ready, promote 9 in its place: it carries
+everything in 8. Use these notes instead (437 characters), and the before-promoting list for
+versionCode 8 above still applies:
+
+```
+Different hours for some dates: longer days before Christmas or a short week in August, and your usual week comes back by itself afterwards. Time off: take a holiday or close the shop for a few days, and see what is already booked first. Also new: Your page and Your website, offers, quiet-time prices, consent forms, home visits with the travel worked out, your diary in your phone's calendar, and two-step sign-in if your shop uses it.
+```
+
+**App content → App access → instructions** (449 characters; the field takes 500). Same login as
+section 3:
+
+```
+This is the owner of a demo shop, Fold Barbers, with six staff. All of its data is invented. The account stays live for future reviews and does not use two-step sign-in, so no code is asked for after the password. Accounts are created on our website; there is no registration, and nothing to buy, in the app. No other set-up is needed. New in this release: Shop > Working hours > Add different hours, which sets a shop's hours for chosen dates only.
+```
+
+Seen on a Pixel 8 emulator (Android 15) on 20 December, minified build of PR 13's code against a
+local chairtime: a one-day period added for today, listed as "On now", changed and removed (the
+`DatedHoursScreenTest` run), and its pictures of the form and the list. Never seen on a running app:
+a period of several days (the same-hours box and seven rows), "Set these for everyone" being used,
+the screen as somebody who is not an owner, a folded or tablet layout, and Time off after its day
+field and dialog were shared. The rest of the emulator tests were not run.
+
+For this branch: the unit tests of `:core`, `:network` and `:app` pass (240, 114 and 267), lint has
+no errors, and the minified build succeeds and reads versionCode 9, 1.5. The other modules' tests
+were not run. No signed bundle was built here, and nothing was uploaded.
+
+Known and not fixed in this build:
+- A day switched on but outside the dates is still sent. If such a day closes before it opens, the
+  phone's refusal names a row that is not on the screen. Stretching the dates shows it.
+- As in 1.4: somebody who is not an owner can take their own day out of a closure the owner made
+  for everyone. The server allows it on purpose.
+
+**Before promoting to production** (none of these can be seen from this Mac):
+- [ ] Internal testing first. Open Time off and add a day, since its date field was touched.
+- [ ] The release being promoted is versionCode 9. Never 5 or 6: their Shop pages are stale.
+- [ ] On production, as Kit, with the copy installed from the Play Store: Shop → Working hours shows
+      "Different hours on some dates", a period can be added and removed, and Fold Barbers has none
+      left over from testing.
+- [ ] Whatever was still open on the versionCode 8 list above: Data safety → Photos, and the
+      account deletion URL.
+- [ ] Staged: 20%, then 100%.
+- [ ] The help article "Set different hours for some dates, in the app" is published once the
+      release is live: delete `draft: true` in chairtime's `content/help/different-hours-in-the-app.mdx`.
