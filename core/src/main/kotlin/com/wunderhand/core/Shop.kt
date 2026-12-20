@@ -117,6 +117,8 @@ data class HoursResponse(
     val staffId: String? = null,
     val outletId: String? = null,
     val days: List<Day> = emptyList(),
+    /** Different hours on some dates, for the same person at the same outlet (DatedHours.kt). Null from a chairtime that does not send it yet, or with nobody to show. */
+    val dated: DatedHours? = null,
 ) {
     @Serializable data class Person(val id: String, val name: String)
     @Serializable data class Outlet(val id: String, val name: String)

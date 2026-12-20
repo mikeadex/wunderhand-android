@@ -118,6 +118,10 @@ interface ShopApi {
     suspend fun shop(): com.wunderhand.core.ShopResponse
     suspend fun hours(staffId: String? = null, outletId: String? = null): com.wunderhand.core.HoursResponse
     suspend fun saveHours(write: com.wunderhand.core.HoursWrite): com.wunderhand.core.HoursResponse
+    /** Different hours on some dates. Each answers with the Working hours screen for that person at that outlet. */
+    suspend fun addDatedHours(write: com.wunderhand.core.DatedHoursWrite): com.wunderhand.core.HoursResponse
+    suspend fun changeDatedHours(id: String, change: com.wunderhand.core.DatedHoursChange): com.wunderhand.core.HoursResponse
+    suspend fun removeDatedHours(id: String): com.wunderhand.core.HoursResponse
     suspend fun rules(): com.wunderhand.core.BookingRules
     suspend fun saveRules(rules: com.wunderhand.core.BookingRules): com.wunderhand.core.BookingRules
     suspend fun policy(): com.wunderhand.core.PolicyResponse
